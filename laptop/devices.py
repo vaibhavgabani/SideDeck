@@ -1,5 +1,6 @@
 """Finds Android and FydeOS devices with ADB, by USB cable or Wi-Fi, and opens SideDeck on them."""
 import concurrent.futures
+import hashlib
 import ipaddress
 import json
 import os
@@ -109,7 +110,7 @@ class Devices:
             if serial.endswith(":5555") and key in self.saved and self.saved[key].get("wifi") != serial[:-5]:
                 self.saved[key].update(wifi=serial[:-5], mac=_mac(serial[:-5]))
                 self.save()
-            if key not in ready or ":" not in serial:
+            if key not in ready or not {":", "."} & set(serial):
                 ready[key] = serial
         return ready, waiting
 
@@ -192,6 +193,14 @@ class Devices:
     def current(self, key):
         return self.saved.get(key, {}).get("installed") == self._stamp()
 
+    def _same(self, serial):
+        """True when exactly this SideDeck.apk is on the device, however it got there."""
+        path = self._adb(serial, "shell", "pm", "path", PKG)[1].split("\n")[0].replace("package:", "").strip()
+        if not path.startswith("/") or not os.path.exists(APK):
+            return False
+        with open(APK, "rb") as f:
+            return self._adb(serial, "shell", "md5sum", path)[1].startswith(hashlib.md5(f.read()).hexdigest())
+
     def open(self, key, token):
         """Tunnel, install or update the app if needed, then open it. Returns '' or a message."""
         err = self.tunnel(key)
@@ -203,7 +212,7 @@ class Devices:
             if name in ("", "null"):
                 name = self._adb(serial, "shell", "getprop ro.product.model")[1].strip()
             d["name"] = name[:40]
-        if PKG not in self._adb(serial, "shell", "pm", "list", "packages", PKG)[1] or not self.current(key):
+        if not self._same(serial):
             if not stamp:
                 return "SideDeck.apk is missing"
             code, out = self._adb(serial, "install", "-r", "-g", APK, timeout=180)
@@ -216,8 +225,11 @@ class Devices:
                 return "Play Protect stopped the install. Connect again, and on the phone choose More details, Install anyway"
             if code:
                 return f"Install failed: {out[-120:]}"
+        if d.get("installed") != stamp:
             # Lets the device's own brightness slider work; same as "Modify system settings".
             self._adb(serial, "shell", "appops", "set", PKG, "WRITE_SETTINGS", "allow")
+            for p in ("RECORD_AUDIO", "BLUETOOTH_CONNECT", "POST_NOTIFICATIONS"):    # when installed by hand
+                self._adb(serial, "shell", "pm", "grant", PKG, "android.permission." + p)
             d["installed"] = stamp
         self.save()
         args = ["-n", f"{PKG}/.MainActivity", "--es", "token", token, "--es", "id", key]

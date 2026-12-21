@@ -53,7 +53,7 @@ class App(Adw.Application):
         self.win = None
         self.busy = False                  # one ADB job at a time
         self.reachable, self.waiting, self.new, self.notes = {}, [], {}, {}
-        self.pairable, self.code = {}, ""
+        self.pairable, self.code, self.starting = {}, "", None
         self.watching, self.reading, self.ticks = None, None, 0
 
     # ---- lifecycle ---------------------------------------------------------
@@ -175,10 +175,12 @@ class App(Adw.Application):
         c = self.server.clients.get(key)
         if c and c.ctl and self.devices.current(key):
             return self.set_mode(c, mode)
+        if key == self.starting:
+            return                         # already on its way; a second press must not queue another
         if self.busy:
             GLib.timeout_add(400, lambda: self.start(key, mode, ip) and False)
             return
-        self.busy = True
+        self.busy, self.starting = True, key
         self.notes[key] = "Connecting. Unlock it and approve anything it asks"
         self.refresh()
 
@@ -191,7 +193,7 @@ class App(Adw.Application):
 
         def done(r):
             k, err = r
-            self.busy = False
+            self.busy, self.starting = False, None
             self.notes.pop(key, None)
             if ip and k:
                 self.new.pop(ip, None)
@@ -677,7 +679,7 @@ class App(Adw.Application):
                           self.notes.get(key) or ("Connected" if on else
                           "Available" if key in self.reachable or (c and c.ctl) else
                           ALLOW if self.devices.saved.get(key, {}).get("wifi", "-") + ":5555" in self.waiting else "Not reachable"),
-                          c.mode if on else "", ":" not in self.reachable.get(key, ":"),
+                          c.mode if on else "", not {":", "."} & set(self.reachable.get(key, ":")),
                           "volume" in c.panel if on else False))
         items += [(ip, "New device on Wi-Fi", self.notes.get(ip) or ip, "", False, None) for ip in self.new]
         items += [(s, "New USB device", "Unlock it and press Allow on its screen", "", False, None) for s in self.waiting if ":" not in s]
