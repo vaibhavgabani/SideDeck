@@ -172,8 +172,12 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         if (on == kept) return;
         kept = on;
         Intent i = new Intent(this, KeepAlive.class).putExtra("host", host);
-        if (on) startForegroundService(i);
-        else stopService(i);
+        try {
+            if (on) startForegroundService(i);
+            else stopService(i);
+        } catch (IllegalStateException e) {    // newer Android: not while in the background; retried when opened
+            kept = false;
+        }
     }
 
     @Override
@@ -945,7 +949,12 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         boolean pic = mode.equals("extend") || mode.equals("duplicate");
         boolean tab = mode.equals("control") && tvw > 0, showTabVideo = view.equals("video");
         tabVideo.setAlpha(tab && showTabVideo ? 1 : 0);
-        lyricsBox.setVisibility(view.equals("lyrics") ? View.VISIBLE : View.GONE);
+        boolean plain = !tabId.isEmpty() && !tabId.startsWith("tab:") && lastArt == null;
+        if (plain) {
+            lineBefore.setText("");
+            lineNow.setText("Add the SideDeck extension to your browser to see video, cover and lyrics here");
+        }
+        lyricsBox.setVisibility(plain || view.equals("lyrics") ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 3; i++) {
             boolean on = VIEWS[i].equals(view);
             viewButtons[i].setBackground(on ? round(ACCENT, 24) : null);
@@ -1098,7 +1107,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         boolean on = b.optBoolean("on");
         head.addView(action(on ? "Turn off" : "Turn on", () -> {
             if (laptop) link.send("bt_power", "on", !on);
-            else device.power(!on);
+            else if (!device.power(!on)) device.openBluetoothSettings();
         }), lp(large ? 110 : 84, 44, 0, 0, 0));
         JSONArray a = b.optJSONArray("devices");
         for (int i = 0; on && a != null && i < a.length(); i++) {
@@ -1219,6 +1228,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
                 Bitmap b = bitmap(m.optString("data"));
                 lastArt = b;
                 art.setImageBitmap(b);
+                syncVideo();
                 break;
             case "set": setTablet(m); break;
             case "caption": showLine(m.optString("text"), m.optBoolean("ok")); break;
@@ -1259,6 +1269,8 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         int nw = p == null ? 0 : p.optInt("vw"), nh = p == null ? 0 : p.optInt("vh");
         if (!id.equals(tabId) || nw != tvw || nh != tvh) {
             if (mode.equals("control")) stopVideo();
+            if (!id.startsWith("tab:")) lastArt = null;
+            else if (!tabId.startsWith("tab:")) lineNow.setText("Waiting for the next line…");
             tabId = id;
             tvw = nw;
             tvh = nh;

@@ -64,6 +64,32 @@ class Devices:
     def _adb(self, serial, *args, timeout=15):
         return _run([self.adb, "-s", serial, *args], timeout)
 
+    # ---- wireless debugging (Android 11 and newer) ----------------------------
+    def nearby(self):
+        """What phones announce on this Wi-Fi: ({serial number: address}, {serial number: pairing address})"""
+        found = {"_adb-tls-connect._tcp": {}, "_adb-tls-pairing._tcp": {}}
+        for line in _run([self.adb, "mdns", "services"], 5)[1].splitlines() if self.adb else []:
+            name, _, rest = line.partition("\t")
+            kind, _, address = rest.partition("\t")
+            if kind.rstrip(".") in found and name.startswith("adb-") and address.count(".") == 3:
+                found[kind.rstrip(".")][name[4:].rsplit("-", 1)[0]] = address.strip()
+        return tuple(found.values())
+
+    def pair(self, key, code):
+        """Pair using the code on the phone's screen. Returns '' or a message."""
+        address = self.nearby()[1].get(key)
+        if not address:
+            return "Open \"Pair device with pairing code\" on the phone again"
+        try:
+            r = subprocess.run([self.adb, "pair", address], input=code + "\n", capture_output=True, text=True, timeout=20)
+        except (OSError, subprocess.TimeoutExpired):
+            return "The phone did not answer. Try again"
+        if "Successfully paired" not in r.stdout + r.stderr:
+            return "That code did not work. Check it, or open the pairing screen again for a new one"
+        self.saved.setdefault(key, {})["paired"] = True
+        self.save()
+        return ""
+
     # ---- finding -----------------------------------------------------------
     def online(self):
         """({key: serial}, [serials waiting for the user to allow debugging]); USB wins over Wi-Fi."""
@@ -91,6 +117,11 @@ class Devices:
         """Serial for a saved device, reconnecting over Wi-Fi if needed; None when it is away."""
         ready, waiting = self.online()
         serial, d = ready.get(key), self.saved.get(key, {})
+        if not serial and d.get("paired"):
+            address = self.nearby()[0].get(key)      # the port changes every time, so ask each time
+            if address:
+                _run([self.adb, "connect", address], 10)
+                serial = self.online()[0].get(key)
         if serial or not d.get("wifi"):
             return serial
         ip = d["wifi"]
@@ -175,10 +206,14 @@ class Devices:
         if PKG not in self._adb(serial, "shell", "pm", "list", "packages", PKG)[1] or not self.current(key):
             if not stamp:
                 return "SideDeck.apk is missing"
-            code, out = self._adb(serial, "install", "-r", "-g", APK, timeout=120)
+            code, out = self._adb(serial, "install", "-r", "-g", APK, timeout=180)
             if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out:      # signed by another build of SideDeck
                 self._adb(serial, "uninstall", PKG)
                 code, out = self._adb(serial, "install", "-g", APK, timeout=120)
+            if "timed out" in out:
+                return "The phone is waiting for you: unlock it, connect again and approve the install"
+            if "VERIFICATION_FAILURE" in out:
+                return "Play Protect stopped the install. Connect again, and on the phone choose More details, Install anyway"
             if code:
                 return f"Install failed: {out[-120:]}"
             # Lets the device's own brightness slider work; same as "Modify system settings".

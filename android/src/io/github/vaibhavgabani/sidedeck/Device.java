@@ -95,10 +95,13 @@ final class Device {
         }
     }
 
-    void power(boolean on) {
-        if (bt == null) return;
-        if (on) bt.enable();
-        else bt.disable();
+    /** False when Android wants the user to do it in Settings. */
+    boolean power(boolean on) {
+        try {
+            return bt != null && (on ? bt.enable() : bt.disable());
+        } catch (SecurityException e) {
+            return false;
+        }
     }
 
     /** False when FydeOS refuses, so the caller can open its Bluetooth settings instead. */

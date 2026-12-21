@@ -53,6 +53,7 @@ class App(Adw.Application):
         self.win = None
         self.busy = False                  # one ADB job at a time
         self.reachable, self.waiting, self.new, self.notes = {}, [], {}, {}
+        self.pairable, self.code = {}, ""
         self.watching, self.reading, self.ticks = None, None, 0
 
     # ---- lifecycle ---------------------------------------------------------
@@ -73,6 +74,7 @@ class App(Adw.Application):
         self.start_sharing()
         GLib.timeout_add_seconds(2, self.tick)
         GLib.timeout_add_seconds(10, self.keep_tunnels)
+        GLib.timeout_add_seconds(3, self.watch_pairing)
         for s in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_HIGH, s, self.quit_all)
         self.keep_tunnels()
@@ -137,6 +139,37 @@ class App(Adw.Application):
         self.bg(work, done)
         return True
 
+    def watch_pairing(self):
+        """While the window is open, notice phones showing their wireless pairing screen."""
+        if self.win and self.win.get_visible() and not getattr(self, "looking", False):
+            self.looking = True
+
+            def done(found):
+                self.looking = False
+                if set(found) != set(self.pairable):
+                    self.pairable, self.code = found, ""
+                    self.refresh()
+            self.bg(lambda: self.devices.nearby()[1], done)
+        return True
+
+    def pair_phone(self, key):
+        code = "".join(c for c in self.code if c.isdigit())
+        if len(code) != 6:
+            self.notes["pair" + key] = "Type the 6 digits shown on the phone"
+            return self.refresh()
+        self.code = ""
+        self.notes["pair" + key] = "Pairing…"
+        self.refresh()
+
+        def done(err):
+            self.notes.pop("pair" + key, None)
+            if err:
+                self.notes["pair" + key] = err
+                return self.refresh()
+            self.pairable = {}
+            self.start(key)
+        self.bg(lambda: self.devices.pair(key, code), done)
+
     def start(self, key, mode="control", ip=None):
         """Started from the laptop: connect, install if needed, open the app there, switch mode."""
         c = self.server.clients.get(key)
@@ -146,7 +179,7 @@ class App(Adw.Application):
             GLib.timeout_add(400, lambda: self.start(key, mode, ip) and False)
             return
         self.busy = True
-        self.notes[key] = "Connecting. If it asks, tick Always allow, then Allow"
+        self.notes[key] = "Connecting. Unlock it and approve anything it asks"
         self.refresh()
 
         def work():
@@ -648,20 +681,31 @@ class App(Adw.Application):
                           "volume" in c.panel if on else False))
         items += [(ip, "New device on Wi-Fi", self.notes.get(ip) or ip, "", False, None) for ip in self.new]
         items += [(s, "New USB device", "Unlock it and press Allow on its screen", "", False, None) for s in self.waiting if ":" not in s]
+        items += [("pair" + k, "Phone ready to pair", self.notes.get("pair" + k) or "Type the 6-digit code from its screen",
+                   "", False, k) for k in self.pairable]
         if items == self.shown and self.rows:
             return
         self.shown = items
         for r in self.rows.values():
             self.dev_group.remove(r)
         self.rows, self.dev_sliders = {}, {}
-        for key, name, sub, mode, usb, has_volume in items:
+        for key, name, sub, mode, usb, extra in items:
             row = self.rows[key] = (Adw.ExpanderRow(title=name, subtitle=sub, expanded=True) if mode
                                     else Adw.ActionRow(title=name, subtitle=sub))
             if usb and key in self.devices.saved and not self.devices.saved[key].get("wifi"):
                 b = Gtk.Button(label="Use Wi-Fi", valign=Gtk.Align.CENTER, tooltip_text="So you can unplug the cable")
                 b.connect("clicked", lambda _b, k=key: self.wireless(k))
                 row.add_suffix(b)
-            if key not in self.waiting:
+            if key.startswith("pair") and extra in self.pairable:
+                entry = Gtk.Entry(text=self.code, placeholder_text="Code", max_length=8, width_chars=7, valign=Gtk.Align.CENTER,
+                                  input_purpose=Gtk.InputPurpose.DIGITS)
+                entry.connect("changed", lambda e: setattr(self, "code", e.get_text()))
+                entry.connect("activate", lambda _e, k=extra: self.pair_phone(k))
+                b = Gtk.Button(label="Pair", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
+                b.connect("clicked", lambda _b, k=extra: self.pair_phone(k))
+                row.add_suffix(entry)
+                row.add_suffix(b)
+            elif key not in self.waiting:
                 b = Gtk.Button(label="Disconnect" if mode else "Connect", valign=Gtk.Align.CENTER)
                 if mode:
                     b.connect("clicked", lambda _b, k=key: self.set_mode(self.server.clients[k], "off"))
@@ -673,7 +717,7 @@ class App(Adw.Application):
                 pick.connect("notify::selected", lambda r, _p, k=key: self.start(k, MODES[r.get_selected()]))
                 row.add_row(pick)
                 for what, label, low in (("volume", "Volume", 0), ("brightness", "Brightness", 5)):
-                    if what == "volume" and not has_volume:
+                    if what == "volume" and not extra:
                         continue
                     self.dev_sliders[key, what] = self.slider(row, label, low, lambda v, k=key, w=what:
                         self.server.clients[k].send({"t": "set", "what": w, "value": v}))

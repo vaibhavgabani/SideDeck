@@ -31,6 +31,12 @@ Open **SideDeck** from your apps. To update later, run `git -C ~/SideDeck pull &
 SideDeck installs its app on the device by itself. To install it by hand instead, open
 [SideDeck.apk](SideDeck.apk) on the device; it still needs step 3 once, to pair.
 
+**No cable? (Android 11 and newer)** On the phone open Developer options, **Wireless debugging**, **Pair device with
+pairing code**. SideDeck on the laptop then shows **Phone ready to pair**: type the 6-digit code there. This is
+needed once; after that keep Wireless debugging on and press Connect.
+
+Google Play Protect does not know this app, so it may ask. Choose **More details**, **Install anyway** if you trust it.
+
 For a phone on a cable, press **Use Wi-Fi** once and you can unplug it (repeat after the phone restarts).
 
 ## 3. Browser extension (any tab, video, lyrics, Gemini)
