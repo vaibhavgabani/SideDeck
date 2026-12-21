@@ -952,7 +952,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         boolean plain = !tabId.isEmpty() && !tabId.startsWith("tab:") && lastArt == null;
         if (plain) {
             lineBefore.setText("");
-            lineNow.setText("Add the SideDeck extension to your browser to see video, cover and lyrics here");
+            lineNow.setText("For video, cover and lyrics: in SideDeck on the laptop, press Add next to your browser");
         }
         lyricsBox.setVisibility(plain || view.equals("lyrics") ? View.VISIBLE : View.GONE);
         for (int i = 0; i < 3; i++) {
@@ -970,7 +970,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         view = v;
         getPreferences(0).edit().putString("view", v).apply();
         lineBefore.setText("");
-        lineNow.setText(tabId.startsWith("tab:") ? "Waiting for the next line…" : "Lyrics need the SideDeck browser extension");
+        lineNow.setText(tabId.startsWith("tab:") ? "Waiting for the next line…" : "In SideDeck on the laptop, press Add next to your browser");
         link.send("view", "view", v);
         stopVideo();
         syncVideo();

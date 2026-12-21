@@ -1,11 +1,14 @@
 """Link to the browser extension: media in every tab, tab video, and Gemini."""
 import json
+import os
 
 import gi
 gi.require_version("Soup", "3.0")
 from gi.repository import GLib, Soup
 
-ORIGIN = "chrome-extension://bgendbmiimbdeaainhhmfcbplbcfgdcn"
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "extension.json")) as _f:
+    EXTENSION = json.load(_f)              # written by browser-extension/pack.py
+ORIGIN = "chrome-extension://" + EXTENSION["id"]
 PORT = 7392
 
 

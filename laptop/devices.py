@@ -17,7 +17,7 @@ PKG = "io.github.vaibhavgabani.sidedeck"
 
 def adb_path():
     sdk = os.path.expanduser("~/Android/Sdk/platform-tools/adb")
-    return shutil.which("adb") or (sdk if os.path.exists(sdk) else None)
+    return sdk if os.path.exists(sdk) else shutil.which("adb")      # the SDK one is newer and finds phones on Wi-Fi
 
 
 def _run(cmd, timeout=15):
@@ -69,7 +69,12 @@ class Devices:
     def nearby(self):
         """What phones announce on this Wi-Fi: ({serial number: address}, {serial number: pairing address})"""
         found = {"_adb-tls-connect._tcp": {}, "_adb-tls-pairing._tcp": {}}
-        for line in _run([self.adb, "mdns", "services"], 5)[1].splitlines() if self.adb else []:
+        code, out = _run([self.adb, "mdns", "services"], 5) if self.adb else (1, "")
+        if (code or "unknown" in out) and shutil.which("avahi-browse"):    # Ubuntu's own ADB cannot search
+            out = "\n".join("\t".join((p[3], p[4], f"{p[7]}:{p[8]}")) for k in found for p in (
+                x.split(";") for x in _run(["avahi-browse", "-rpt", k], 6)[1].splitlines())
+                if p[0] == "=" and p[2] == "IPv4" and len(p) > 8)
+        for line in out.splitlines():
             name, _, rest = line.partition("\t")
             kind, _, address = rest.partition("\t")
             if kind.rstrip(".") in found and name.startswith("adb-") and address.count(".") == 3:

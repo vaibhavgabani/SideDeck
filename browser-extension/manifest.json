@@ -1,9 +1,9 @@
 {
  "manifest_version": 3,
  "name": "SideDeck",
- "version": "1.0",
+ "version": "1.1",
  "description": "Lets your SideDeck panel control media in any tab and ask Gemini. Talks only to this laptop.",
- "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtZOQGAnCSEaHnPmsLv3sotB5nYvDngz48KFgpFan8tGYz9/KNu3nf+tZqXHbRLwdnreK77j6lXHY2fjJb3TO1l+n+rPWVovi/tlXmAp2YfwRaFQYXT+SD5JCy+2+lr98Kq8V0d0R/lAhXMBps4FG8cEi+kfxE2aM7ufaS76BQqKNg0R7sdTITA8qKmChE8ugIFkyiO0VHQclmxWX2GN6vP8Gj5ZKFuSIs1na0j9kB1NcD8uaCJICksBdVSgEMNyJidHD2FfqnlCII0hthjkBHpC6mVSAeN+3zLvb2rRz5k/NDZ3sXa9g0JBNY+im6u3Z/GbLPbaN2wpFeUbns6MFjwIDAQAB",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApUKniJqn4ngpGv9KSp0342K8ApC9MRfeIULM1oc3T60/a1qT7DTo50YU03uCVz2saaKcXqcbr4JTck3nlgzwQYjXX7A2hfUf5hxNe1s+LtT211CQXUf2su/Au6xZQBFmksSKlDNTotZ5YgI9qKZ8iyVlII/E4Ws5L4ECEScYer1CerD2xFQcnO6TN/MdWyjtKcmMATu3SFBUtToaO4DmDg94dZwhIfDPj8XZ+kSw8TE5MigfXpCm423vIpdwS8Yc05Sv2NvELTRE3emjCk5X4IpKOVOB0IoXw2L/mw6sgyuoo4AZiIKYbMqiwcBdx79808V0o90VlrO0U4hhJpvRSQIDAQAB",
  "permissions": [
   "scripting",
   "alarms"
@@ -36,5 +36,8 @@
    ],
    "run_at": "document_idle"
   }
- ]
+ ],
+ "icons": {
+  "128": "icon128.png"
+ }
 }

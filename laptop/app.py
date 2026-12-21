@@ -14,6 +14,7 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import browsers
 from audio import Audio
 from bluetooth import Bluetooth
 from capture import Capture
@@ -70,6 +71,7 @@ class App(Adw.Application):
         self.controls = Controls(self.bus, self.push_state, self.tabs, self.audio.dirty)
         self.bt = Bluetooth(self.controls.poke)
         self.share, self.bt_hid, self.adb_hids = None, None, {}
+        browsers.refresh()
         self.hold()
         self.start_sharing()
         GLib.timeout_add_seconds(2, self.tick)
@@ -399,7 +401,7 @@ class App(Adw.Application):
         elif t == "ask":
             self.asker = c
             if not self.tabs.ask(str(m["text"])[:8000]):
-                self.on_answer("Add the SideDeck extension to Chrome on the laptop first.", True, True)
+                self.on_answer("In SideDeck on the laptop, press Add next to Chrome first.", True, True)
         elif t == "app":
             k.launch(m["id"])
         elif t == "action":
@@ -474,6 +476,8 @@ class App(Adw.Application):
 
     def tick(self):
         self.ticks += 1
+        if self.win and self.win.get_visible():
+            self.refresh_web()
         if self.ticks % 3 == 0:
             self.push_state()              # keeps the song position honest
         for c in self.clients():
@@ -502,6 +506,12 @@ class App(Adw.Application):
         self.dev_group.set_header_suffix(self.find_btn)
         self.rows, self.shown, self.dev_sliders = {}, None, {}
         page.add(self.dev_group)
+
+        self.web_group = Adw.PreferencesGroup(
+            title="Video, cover and lyrics", description="A small browser add-on sends these to your device. "
+            "It can read the pages you open, and talks only to this laptop.")
+        self.web_rows, self.web_shown, self.web_notes = [], None, {}
+        page.add(self.web_group)
 
         g = Adw.PreferencesGroup(title="This laptop")
         self.vol = self.slider(g, "Volume", 0, self.controls.set_volume)
@@ -660,12 +670,43 @@ class App(Adw.Application):
             self.refresh()
         self.bg(lambda: self.devices.go_wireless(key), done)
 
+    def add_extension(self, name):
+        self.web_notes[name] = "Adding…"
+        self.refresh_web()
+
+        def done(err):
+            self.web_notes[name] = err or f"Added. Close {name} completely and open it again"
+            self.refresh_web()
+        self.bg(lambda: browsers.add(name), done)
+
+    def refresh_web(self):
+        live = {b for _n, b in self.tabs.names.values()}
+        items = [(name, "Working" if ident in live else self.web_notes.get(name) or (
+            f"Added. Close {name} completely and open it again" if there else "Not added yet"),
+            ident not in live and not there) for name, ident, there in browsers.found()]
+        if items == self.web_shown:
+            return
+        self.web_shown = items
+        for r in self.web_rows:
+            self.web_group.remove(r)
+        self.web_rows = []
+        for name, sub, can_add in items:
+            row = Adw.ActionRow(title=name, subtitle=sub)
+            if can_add:
+                b = Gtk.Button(label="Add", valign=Gtk.Align.CENTER, css_classes=["suggested-action"])
+                b.connect("clicked", lambda _b, n=name: self.add_extension(n))
+                row.add_suffix(b)
+            self.web_group.add(row)
+            self.web_rows.append(row)
+        self.web_group.set_visible(bool(items))
+
     def refresh(self):
         """Redraw the device list, only when something in it changed."""
         for k, n in self.notes.items():
             print(f"{k}: {n}", flush=True)
         if not self.win:
             return
+        self.refresh_web()
         ok = self.bt_hid and self.bt_hid.ok
         self.pair_row.set_subtitle(
             "Connected" if ok else "Now open Bluetooth on the device and choose SideDeck (or this laptop's name)"
