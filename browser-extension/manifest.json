@@ -1,0 +1,40 @@
+{
+ "manifest_version": 3,
+ "name": "SideDeck",
+ "version": "1.0",
+ "description": "Lets your SideDeck panel control media in any tab and ask Gemini. Talks only to this laptop.",
+ "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtZOQGAnCSEaHnPmsLv3sotB5nYvDngz48KFgpFan8tGYz9/KNu3nf+tZqXHbRLwdnreK77j6lXHY2fjJb3TO1l+n+rPWVovi/tlXmAp2YfwRaFQYXT+SD5JCy+2+lr98Kq8V0d0R/lAhXMBps4FG8cEi+kfxE2aM7ufaS76BQqKNg0R7sdTITA8qKmChE8ugIFkyiO0VHQclmxWX2GN6vP8Gj5ZKFuSIs1na0j9kB1NcD8uaCJICksBdVSgEMNyJidHD2FfqnlCII0hthjkBHpC6mVSAeN+3zLvb2rRz5k/NDZ3sXa9g0JBNY+im6u3Z/GbLPbaN2wpFeUbns6MFjwIDAQAB",
+ "permissions": [
+  "scripting",
+  "alarms"
+ ],
+ "host_permissions": [
+  "http://*/*",
+  "https://*/*"
+ ],
+ "background": {
+  "service_worker": "background.js"
+ },
+ "content_scripts": [
+  {
+   "matches": [
+    "http://*/*",
+    "https://*/*"
+   ],
+   "js": [
+    "tab.js"
+   ],
+   "all_frames": true,
+   "run_at": "document_idle"
+  },
+  {
+   "matches": [
+    "https://gemini.google.com/*"
+   ],
+   "js": [
+    "gemini.js"
+   ],
+   "run_at": "document_idle"
+  }
+ ]
+}

@@ -1,0 +1,192 @@
+"""Finds Android and FydeOS devices with ADB, by USB cable or Wi-Fi, and opens SideDeck on them."""
+import concurrent.futures
+import ipaddress
+import json
+import os
+import shutil
+import socket
+import subprocess
+
+from link import PORT
+
+APK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SideDeck.apk")
+ALLOW = "Press Allow on the device, and tick \"Always allow from this computer\""
+PKG = "io.github.vaibhavgabani.sidedeck"
+
+
+def adb_path():
+    sdk = os.path.expanduser("~/Android/Sdk/platform-tools/adb")
+    return shutil.which("adb") or (sdk if os.path.exists(sdk) else None)
+
+
+def _run(cmd, timeout=15):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return r.returncode, (r.stdout + r.stderr).strip()
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return 1, str(e)
+
+
+def _ip_json(*args):
+    try:
+        return json.loads(_run(["ip", "-j", *args])[1] or "[]")
+    except ValueError:
+        return []
+
+
+def _open(ip, timeout=1.0):
+    try:
+        socket.create_connection((ip, 5555), timeout).close()
+        return True
+    except OSError:
+        return False
+
+
+def _mac(ip):
+    return next((n["lladdr"] for n in _ip_json("neigh", "show", ip) if n.get("lladdr")), "")
+
+
+def scan():
+    """Addresses on this Wi-Fi with wireless debugging open: {ip: mac}"""
+    mine = [r["prefsrc"] for r in _ip_json("-4", "route", "show", "default") if r.get("prefsrc")]
+    ips = [str(h) for a in mine for h in ipaddress.ip_network(a + "/24", False).hosts() if str(h) != a]
+    with concurrent.futures.ThreadPoolExecutor(64) as ex:
+        return {ip: _mac(ip) for ip, ok in zip(ips, ex.map(_open, ips)) if ok}
+
+
+class Devices:
+    """Saved devices live in cfg['devices']: key -> name, wifi (ip), mac, installed (APK stamp)."""
+
+    def __init__(self, cfg, save):
+        self.saved, self.save, self.adb = cfg["devices"], save, adb_path()
+        self._keys = {}                    # ADB serial -> device key
+
+    def _adb(self, serial, *args, timeout=15):
+        return _run([self.adb, "-s", serial, *args], timeout)
+
+    # ---- finding -----------------------------------------------------------
+    def online(self):
+        """({key: serial}, [serials waiting for the user to allow debugging]); USB wins over Wi-Fi."""
+        ready, waiting = {}, []
+        if not self.adb:
+            return ready, waiting
+        for line in _run([self.adb, "devices"])[1].splitlines()[1:]:
+            serial, _, state = line.partition("\t")
+            if state == "unauthorized":
+                waiting.append(serial)
+            if state != "device" or serial.startswith("emulator-"):
+                continue
+            if serial not in self._keys:
+                key = self._adb(serial, "shell", "getprop", "ro.serialno")[1].strip() or serial
+                self._keys[serial] = key.replace(":5555", "")
+            key = self._keys[serial]
+            if serial.endswith(":5555") and key in self.saved and self.saved[key].get("wifi") != serial[:-5]:
+                self.saved[key].update(wifi=serial[:-5], mac=_mac(serial[:-5]))
+                self.save()
+            if key not in ready or ":" not in serial:
+                ready[key] = serial
+        return ready, waiting
+
+    def reach(self, key):
+        """Serial for a saved device, reconnecting over Wi-Fi if needed; None when it is away."""
+        ready, waiting = self.online()
+        serial, d = ready.get(key), self.saved.get(key, {})
+        if serial or not d.get("wifi"):
+            return serial
+        ip = d["wifi"]
+        if ip + ":5555" in waiting:
+            return None                    # its "Allow debugging?" question is open; do not disturb it
+        _run([self.adb, "disconnect", ip + ":5555"], 5)
+        if not _open(ip, 2):
+            # The router may have given it a new address; follow its hardware address.
+            ip = next((i for i, m in scan().items() if m and m == d.get("mac")), None)
+            if not ip:
+                return None
+            d["wifi"] = ip
+            self.save()
+        _run([self.adb, "connect", ip + ":5555"], 10)
+        return self.online()[0].get(key)
+
+    def add_wifi(self, ip, mac):
+        """Pair with a new address. Returns (key, error)."""
+        _run([self.adb, "connect", ip + ":5555"], 10)
+        serial = ip + ":5555"
+        for _ in range(20):                # time to press Allow on the device
+            if self._adb(serial, "get-state", timeout=5)[1].endswith("device"):
+                self.online()
+                key = self._keys[serial]
+                self.saved.setdefault(key, {}).update(wifi=ip, mac=mac)
+                return key, ""
+            _run(["sleep", "1"])
+        return None, ALLOW
+
+    def go_wireless(self, key):
+        """Switch a USB device to Wi-Fi so the cable can be unplugged. Lasts until it restarts."""
+        serial = self.online()[0].get(key)
+        if not serial:
+            return "Plug the device in first"
+        out = self._adb(serial, "shell", "ip -4 addr show wlan0")[1]
+        ip = next((w.split("/")[0] for w in out.split() if w.count(".") == 3 and "/" in w), None)
+        if not ip:
+            return "The device is not on Wi-Fi"
+        self._adb(serial, "tcpip", "5555")
+        for _ in range(10):
+            _run(["sleep", "1"])
+            if _open(ip, 1):
+                break
+        _run([self.adb, "connect", ip + ":5555"], 10)
+        if not self._adb(ip + ":5555", "get-state", timeout=5)[1].endswith("device"):
+            return "Could not switch to Wi-Fi. Are both on the same network?"
+        self.saved[key].update(wifi=ip, mac=_mac(ip))
+        self.save()
+        return ""
+
+    # ---- opening -----------------------------------------------------------
+    def tunnel(self, key):
+        """'' when the device can reach this laptop, otherwise a message."""
+        if not self.adb:
+            return "ADB is not installed"
+        serial = self.reach(key)
+        if not serial and self.saved.get(key, {}).get("wifi", "-") + ":5555" in self.online()[1]:
+            return ALLOW
+        if not serial:
+            return "Not reachable. Is it on, and on the same Wi-Fi or USB cable?"
+        code, out = self._adb(serial, "reverse", f"tcp:{PORT}", f"tcp:{PORT}")
+        return "" if code == 0 else f"Tunnel failed: {out[-100:]}"
+
+    @staticmethod
+    def _stamp():
+        return str(os.path.getsize(APK)) + "-" + str(int(os.path.getmtime(APK))) if os.path.exists(APK) else ""
+
+    def current(self, key):
+        return self.saved.get(key, {}).get("installed") == self._stamp()
+
+    def open(self, key, token):
+        """Tunnel, install or update the app if needed, then open it. Returns '' or a message."""
+        err = self.tunnel(key)
+        if err:
+            return err
+        serial, d, stamp = self.online()[0].get(key), self.saved.setdefault(key, {}), self._stamp()
+        if not d.get("name"):
+            name = self._adb(serial, "shell", "settings get global device_name")[1].strip()
+            if name in ("", "null"):
+                name = self._adb(serial, "shell", "getprop ro.product.model")[1].strip()
+            d["name"] = name[:40]
+        if PKG not in self._adb(serial, "shell", "pm", "list", "packages", PKG)[1] or not self.current(key):
+            if not stamp:
+                return "SideDeck.apk is missing"
+            code, out = self._adb(serial, "install", "-r", "-g", APK, timeout=120)
+            if "INSTALL_FAILED_UPDATE_INCOMPATIBLE" in out:      # signed by another build of SideDeck
+                self._adb(serial, "uninstall", PKG)
+                code, out = self._adb(serial, "install", "-g", APK, timeout=120)
+            if code:
+                return f"Install failed: {out[-120:]}"
+            # Lets the device's own brightness slider work; same as "Modify system settings".
+            self._adb(serial, "shell", "appops", "set", PKG, "WRITE_SETTINGS", "allow")
+            d["installed"] = stamp
+        self.save()
+        args = ["-n", f"{PKG}/.MainActivity", "--es", "token", token, "--es", "id", key]
+        code, out = self._adb(serial, "shell", "am", "start", "--windowingMode", "1", *args)
+        if code or "Error" in out:
+            code, out = self._adb(serial, "shell", "am", "start", *args)
+        return "" if code == 0 and "Error" not in out else f"Could not open SideDeck: {out[-120:]}"
