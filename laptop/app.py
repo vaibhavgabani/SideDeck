@@ -19,7 +19,7 @@ from audio import Audio
 from bluetooth import Bluetooth
 from capture import Capture
 from controls import Controls
-from devices import ALLOW, PKG, Devices, scan
+from devices import ALLOW, PKG, WIRELESS, Devices, scan
 from hid import AdbHid, BluetoothHid
 from link import Server
 from sharing import OPPOSITE, Sharing
@@ -719,7 +719,8 @@ class App(Adw.Application):
             items.append((key, self.devices.saved.get(key, {}).get("name") or "New device",
                           self.notes.get(key) or ("Connected" if on else
                           "Available" if key in self.reachable or (c and c.ctl) else
-                          ALLOW if self.devices.saved.get(key, {}).get("wifi", "-") + ":5555" in self.waiting else "Not reachable"),
+                          ALLOW if self.devices.saved.get(key, {}).get("wifi", "-") + ":5555" in self.waiting else
+                          WIRELESS if self.devices.saved.get(key, {}).get("paired") else "Not reachable"),
                           c.mode if on else "", not {":", "."} & set(self.reachable.get(key, ":")),
                           "volume" in c.panel if on else False))
         items += [(ip, "New device on Wi-Fi", self.notes.get(ip) or ip, "", False, None) for ip in self.new]

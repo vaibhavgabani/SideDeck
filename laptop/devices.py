@@ -12,6 +12,7 @@ from link import PORT
 
 APK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SideDeck.apk")
 ALLOW = "Press Allow on the device, and tick \"Always allow from this computer\""
+WIRELESS = "On the phone, turn on Wireless debugging in Developer options (it turns off when the phone restarts)"
 PKG = "io.github.vaibhavgabani.sidedeck"
 
 
@@ -186,6 +187,8 @@ class Devices:
         serial = self.reach(key)
         if not serial and self.saved.get(key, {}).get("wifi", "-") + ":5555" in self.online()[1]:
             return ALLOW
+        if not serial and self.saved.get(key, {}).get("paired"):
+            return WIRELESS
         if not serial:
             return "Not reachable. Is it on, and on the same Wi-Fi or USB cable?"
         code, out = self._adb(serial, "reverse", f"tcp:{PORT}", f"tcp:{PORT}")
