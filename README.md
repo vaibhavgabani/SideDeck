@@ -29,6 +29,8 @@ cd /tmp && wget https://github.com/vaibhavgabani/SideDeck/releases/latest/downlo
 
 1. **[Download SideDeck.apk](https://github.com/vaibhavgabani/SideDeck/releases/latest/download/SideDeck.apk)** on
    the device and open it. If Play Protect asks, choose **More details**, **Install anyway**.
+   If it stays on "Installing" for minutes, Play Protect is waiting for Google: turn on Airplane mode, install, then
+   turn it off again.
 2. Open SideDeck on the device and on the laptop, both on the same Wi-Fi.
 3. The device appears in the laptop's list. Press **Connect**, check that both screens show the **same number**,
    and confirm on both.
