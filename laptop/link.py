@@ -1,6 +1,7 @@
 """Local socket server for the devices.
 
 Listens on 127.0.0.1 only. Devices reach it through the ADB tunnel and must present the pairing token.
+Direct Wi-Fi connections (direct.py) are opened by the laptop, already trusted, and handed in with adopt().
 """
 import hmac
 import json
@@ -30,9 +31,11 @@ class Client:
 
     def __init__(self, key, name):
         self.key, self.name = key, name
+        self.version, self.pin = 0, ""
         self.ctl = self.video = None
         self.mode, self.wanted, self.cap = "off", None, None
         self.panel, self.art_url, self.drop_timer = {}, None, 0
+        self.direct = False                # connected over Wi-Fi without ADB
         self.view = "video"                # what the deck shows: video, art or lyrics
         self._out = queue.Queue(300)
         self._frames = queue.Queue()
@@ -146,21 +149,25 @@ class Server:
                 return
             threading.Thread(target=self._serve, args=(c,), daemon=True).start()
 
-    def _serve(self, c):
+    def adopt(self, c, key):
+        """A connection to a device whose certificate was already checked."""
+        self._serve(c, key)
+
+    def _serve(self, c, trusted=None):
         c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-        c.settimeout(5)
+        c.settimeout(8)
         try:
             n = struct.unpack(">I", _read(c, 4))[0]
             if n > 1024:
                 raise ValueError
             hello = json.loads(_read(c, n))
-            if not hmac.compare_digest(str(hello.get("token", "")), self.token):
+            if not trusted and not hmac.compare_digest(str(hello.get("token", "")), self.token):
                 raise ValueError
-            key = str(hello["id"])[:64]
+            key = trusted or str(hello["id"])[:64]
         except (OSError, ValueError, AttributeError, KeyError, TypeError):
             c.close()
             return
-        c.settimeout(None)
+        c.stay() if trusted else c.settimeout(None)
         client = self.client(key, str(hello.get("name", ""))[:40])
         try:
             role = hello.get("role")
@@ -169,8 +176,10 @@ class Server:
             elif role in ("speaker", "mic"):
                 self.on_audio(client, role, c)
             else:
+                client.direct, client.version = bool(trusted), int(hello.get("v", 0))
+                client.pin = "" if trusted else str(hello.get("pin", ""))
                 self._control(client, c)
-        except (OSError, ValueError):
+        except (OSError, ValueError, TypeError):
             pass
         finally:
             c.close()

@@ -43,7 +43,7 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-public final class MainActivity extends Activity implements Link.Listener, SurfaceHolder.Callback {
+public final class MainActivity extends Activity implements Link.Listener, SurfaceHolder.Callback, Direct.Pairing {
     private static final int BG = 0xFF101418, CARD = 0xFF1B2127, RAISED = 0xFF2A323A,
             TEXT = 0xFFF1F4F7, DIM = 0xFFA3AEB9, ACCENT = 0xFF7AB8F5, INK = 0xFF0C1B2A;
     private static final String[][] MODES = {{"control", "Control"}, {"extend", "Extend"}, {"duplicate", "Duplicate"}};
@@ -125,7 +125,9 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
 
     private void takeToken(Intent i) {
         String d = i.getStringExtra("id");
-        if (d != null) getPreferences(0).edit().putString("id", d).apply();
+        if (d != null && d.matches("[0-9A-Za-z._-]{1,64}")) getPreferences(0).edit().putString("id", d).apply();
+        if (getPreferences(0).getString("id", "").isEmpty())
+            getPreferences(0).edit().putString("id", "d" + java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16)).apply();
         Link.id = getPreferences(0).getString("id", "");
         String t = i.getStringExtra("token");
         if (t != null && t.matches("[0-9a-f]{48}")) {
@@ -144,6 +146,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
     @Override
     protected void onStart() {
         super.onStart();
+        Direct.start(this, this);
         link.start();
         ui.removeCallbacks(clock);
         clock.run();
@@ -159,6 +162,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
 
     @Override
     protected void onDestroy() {
+        Direct.stop();
         setSpeaker(false);
         setMicrophone(false);
         link.stop();
@@ -183,6 +187,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
     @Override
     public void onWindowFocusChanged(boolean f) {
         super.onWindowFocusChanged(f);
+        Direct.canPair = f && !(linked && !mode.equals("off"));
         if (f) root.setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN
                 | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
                 | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);
@@ -1041,9 +1046,14 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         boolean active = linked && !mode.equals("off");
         devices.setVisibility(active ? View.GONE : View.VISIBLE);
         keepAlive(active);
-        hostName.setText(host.isEmpty() ? "No laptop yet" : host);
-        hostStatus.setText(linked ? "Available" : host.isEmpty()
-                ? "Open SideDeck on your laptop and press Connect there once" : "Not reachable. Is SideDeck running there, on the same Wi-Fi or cable?");
+        Direct.canPair = !active && hasWindowFocus();
+        Direct d = Direct.get();
+        boolean known = !host.isEmpty() || (d != null && d.paired());
+        hostName.setText(!host.isEmpty() ? host : known ? "Your laptop" : "No laptop yet");
+        hostStatus.setText(linked ? "Available" : !known
+                ? "Open SideDeck on your laptop, on the same Wi-Fi. This " + (device.fyde ? "device" : "phone")
+                  + " appears there as \u201c" + device.name + "\u201d: press Connect next to it"
+                : "Waiting for your laptop. Is SideDeck open there, on the same Wi-Fi?");
         hostStatus.setTextColor(linked ? ACCENT : DIM);
         hostButton.setVisibility(host.isEmpty() ? View.GONE : View.VISIBLE);
         enable(hostButton, linked);
@@ -1077,6 +1087,35 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         if (!large) page.setPadding(dp(16), 0, dp(16), 0);
         page.addView(col, lp(large ? 820 : FILL, WRAP, 0, 0, 0));
         return page;
+    }
+
+    // ---- pairing over Wi-Fi ---------------------------------------------------------
+    private android.app.AlertDialog asking;
+
+    @Override
+    public void onPairing(String laptop, String code, Direct.Ask p) {
+        if (asking != null) asking.dismiss();
+        TextView number = text(code, 44, TEXT);
+        number.setGravity(Gravity.CENTER);
+        number.setPadding(0, dp(24), 0, dp(8));
+        number.setTypeface(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD);
+        asking = new android.app.AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+                .setTitle("Pair with " + laptop + "?")
+                .setMessage("Does your laptop show the same number? Confirm on both screens.")
+                .setView(number)
+                .setPositiveButton("Same number", (x, w) -> p.answer(true))
+                .setNegativeButton("Different", (x, w) -> p.answer(false))
+                .setOnCancelListener(x -> p.answer(false))
+                .create();
+        asking.show();
+    }
+
+    @Override
+    public void onPaired(String laptop) {
+        if (asking != null) asking.dismiss();
+        asking = null;
+        toast(laptop == null ? "Not paired" : "Paired with " + laptop + ". Connecting\u2026");
+        showDevices();
     }
 
     // ---- this tablet's own state, shared with the laptop -----------------------

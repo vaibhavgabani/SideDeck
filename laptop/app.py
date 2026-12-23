@@ -19,12 +19,14 @@ from audio import Audio
 from bluetooth import Bluetooth
 from capture import Capture
 from controls import Controls
-from devices import ALLOW, PKG, WIRELESS, Devices, scan
+from devices import ALLOW, PKG, Devices, scan
+from direct import Direct
 from hid import AdbHid, BluetoothHid
 from link import Server
 from sharing import OPPOSITE, Sharing
 from tabs import Tabs
 
+OPEN_APP = "Open SideDeck on it, on the same Wi-Fi"
 APP_ID = "io.github.vaibhavgabani.SideDeck"
 CONF = os.path.join(GLib.get_user_config_dir(), "sidedeck", "config.json")
 AUTOSTART = os.path.join(GLib.get_user_config_dir(), "autostart", APP_ID + ".desktop")
@@ -54,6 +56,7 @@ class App(Adw.Application):
         self.win = None
         self.busy = False                  # one ADB job at a time
         self.reachable, self.waiting, self.new, self.notes = {}, [], {}, {}
+        self.near, self.dialing, self.asking = [], False, None
         self.pairable, self.code, self.starting = {}, "", None
         self.watching, self.reading, self.ticks = None, None, 0
 
@@ -67,6 +70,7 @@ class App(Adw.Application):
         self.server = Server(self.cfg["token"], self.on_message, self.on_link, self.on_video,
                              lambda *a: self.audio.serve(*a))
         self.audio = Audio(self.clients, lambda: self.controls.poke())
+        self.direct = Direct(os.path.dirname(CONF), self.cfg["devices"], self.save, self.server.adopt)
         self.tabs = Tabs(lambda: self.controls.poke(), self.on_tab_art, self.on_tab_frame, self.on_answer, self.on_caption)
         self.controls = Controls(self.bus, self.push_state, self.tabs, self.audio.dirty)
         self.bt = Bluetooth(self.controls.poke)
@@ -77,6 +81,8 @@ class App(Adw.Application):
         GLib.timeout_add_seconds(2, self.tick)
         GLib.timeout_add_seconds(10, self.keep_tunnels)
         GLib.timeout_add_seconds(3, self.watch_pairing)
+        GLib.timeout_add_seconds(3, self.keep_direct)
+        GLib.timeout_add_seconds(15, self.look_around)
         for s in (signal.SIGTERM, signal.SIGINT):
             GLib.unix_signal_add(GLib.PRIORITY_HIGH, s, self.quit_all)
         self.keep_tunnels()
@@ -141,6 +147,77 @@ class App(Adw.Application):
         self.bg(work, done)
         return True
 
+    # ---- direct Wi-Fi link -------------------------------------------------------
+    def keep_direct(self):
+        """Reconnect paired devices as soon as SideDeck is open on them."""
+        away = [k for k, d in self.devices.saved.items()
+                if d.get("pin") and not (k in self.server.clients and self.server.clients[k].ctl)]
+        if away and not self.dialing:
+            self.dialing = True
+
+            def done(_r):
+                self.dialing = False
+            self.bg(lambda: [self.direct.reach(k) for k in away], done)
+        return True
+
+    def look_around(self):
+        """While the window is open, notice new devices that have SideDeck open."""
+        if self.win and self.win.get_visible() and not self.asking:
+            self.bg(self.direct.discover, self.set_near)
+        return True
+
+    def set_near(self, found):
+        pins = {d.get("pin") for d in self.devices.saved.values()}
+        near = [r for r in found if r["pin"] not in pins]
+        if near != self.near:
+            self.near = near
+            self.refresh()
+
+    def pair_direct(self, ip, note):
+        """Show the same code on both screens; paired once the user confirms it on both."""
+        if self.asking:
+            return
+        self.asking = ip
+        self.notes[note] = "Look at both screens"
+        self.refresh()
+
+        def begin():
+            try:
+                return self.direct.pair(ip, GLib.get_host_name())
+            except (OSError, ValueError, KeyError) as e:
+                return str(e) if isinstance(e, ValueError) else OPEN_APP
+
+        def ask(p):
+            self.notes.pop(note, None)
+            if isinstance(p, str):
+                self.asking = None
+                self.notes[note] = p
+                return self.refresh()
+            dlg = Adw.MessageDialog(transient_for=self.win, heading=f"{p.code[:3]} {p.code[3:]}",
+                                    body=f"Does {p.name} show the same number? Confirm on both screens.")
+            dlg.add_response("no", "Different")
+            dlg.add_response("yes", "Same number")
+            dlg.set_response_appearance("yes", Adw.ResponseAppearance.SUGGESTED)
+
+            def answer(_d, choice):
+                self.notes[note] = "Now confirm on the device" if choice == "yes" else "Cancelled"
+                self.refresh()
+                self.bg(lambda: p.finish(choice == "yes"), finished)
+
+            def finished(ok):
+                self.asking = None
+                self.notes.pop(note, None)
+                if ok:
+                    self.direct.trust(p.key, p.name, p.sock.peer, ip)
+                    self.near = [n for n in self.near if n["pin"] != p.sock.peer]
+                    self.start(p.key)
+                else:
+                    self.notes[note] = "Not paired"
+                    self.refresh()
+            dlg.connect("response", answer)
+            dlg.present()
+        self.bg(begin, ask)
+
     def watch_pairing(self):
         """While the window is open, notice phones showing their wireless pairing screen."""
         if self.win and self.win.get_visible() and not getattr(self, "looking", False):
@@ -175,8 +252,11 @@ class App(Adw.Application):
     def start(self, key, mode="control", ip=None):
         """Started from the laptop: connect, install if needed, open the app there, switch mode."""
         c = self.server.clients.get(key)
-        if c and c.ctl and self.devices.current(key):
+        if c and c.ctl and (c.direct or self.devices.current(key)):
             return self.set_mode(c, mode)
+        close = next((n["ip"] for n in self.near if n["key"] == key), None)
+        if close and key not in self.reachable and not self.devices.saved.get(key, {}).get("pin"):
+            return self.pair_direct(close, key)
         if key == self.starting:
             return                         # already on its way; a second press must not queue another
         if self.busy:
@@ -191,6 +271,8 @@ class App(Adw.Application):
             if err:
                 return k, err
             self.server.client(k).wanted = mode
+            if k not in self.devices.online()[0] and self.devices.saved.get(k, {}).get("pin"):
+                return k, "" if self.direct.reach(k, True) else OPEN_APP
             return k, self.devices.open(k, self.cfg["token"])
 
         def done(r):
@@ -214,6 +296,10 @@ class App(Adw.Application):
         if c.drop_timer:
             GLib.source_remove(c.drop_timer)
             c.drop_timer = 0
+        if up and c.pin and len(c.pin) == 64 and not c.direct:
+            # Connected through ADB, which is already trusted: swap certificates so ADB can be turned off later.
+            self.direct.trust(c.key, c.name, c.pin)
+            c.send({"t": "pin", "pin": self.direct.mine, "host": GLib.get_host_name()})
         if up:
             c.art_url = None
             self.notes.pop(c.key, None)
@@ -374,7 +460,9 @@ class App(Adw.Application):
     # ---- messages from devices -----------------------------------------------
     def on_message(self, c, m):
         t, k, cap = m["t"], self.controls, c.cap
-        if t == "mode" and m["mode"] in (*MODES, "off"):
+        if t == "dial" and c.direct and m["role"] in ("video", "speaker", "mic"):
+            threading.Thread(target=self.direct.dial, args=(c.key, m["role"]), daemon=True).start()
+        elif t == "mode" and m["mode"] in (*MODES, "off"):
             self.set_mode(c, m["mode"])
         elif t == "tablet":
             c.panel = m
@@ -655,7 +743,8 @@ class App(Adw.Application):
 
         def done(r):
             found, (self.reachable, self.waiting) = r
-            known = {d.get("wifi") for d in self.devices.saved.values()}
+            self.bg(self.direct.discover, self.set_near)
+            known = {d.get("wifi") for d in self.devices.saved.values()} | {d.get("ip") for d in self.devices.saved.values()}
             self.new = {ip: mac for ip, mac in found.items() if ip not in known}
             self.find_btn.set_sensitive(True)
             self.refresh()
@@ -720,9 +809,11 @@ class App(Adw.Application):
                           self.notes.get(key) or ("Connected" if on else
                           "Available" if key in self.reachable or (c and c.ctl) else
                           ALLOW if self.devices.saved.get(key, {}).get("wifi", "-") + ":5555" in self.waiting else
-                          WIRELESS if self.devices.saved.get(key, {}).get("paired") else "Not reachable"),
+                          OPEN_APP if self.devices.saved.get(key, {}).get("pin") else "Not reachable"),
                           c.mode if on else "", not {":", "."} & set(self.reachable.get(key, ":")),
                           "volume" in c.panel if on else False))
+        items += [("near" + n["ip"], n["name"], self.notes.get("near" + n["ip"]) or "Ready to pair", "", False, n["ip"])
+                  for n in self.near if n["key"] not in self.devices.saved]
         items += [(ip, "New device on Wi-Fi", self.notes.get(ip) or ip, "", False, None) for ip in self.new]
         items += [(s, "New USB device", "Unlock it and press Allow on its screen", "", False, None) for s in self.waiting if ":" not in s]
         items += [("pair" + k, "Phone ready to pair", self.notes.get("pair" + k) or "Type the 6-digit code from its screen",
@@ -751,7 +842,9 @@ class App(Adw.Application):
                 row.add_suffix(b)
             elif key not in self.waiting:
                 b = Gtk.Button(label="Disconnect" if mode else "Connect", valign=Gtk.Align.CENTER)
-                if mode:
+                if key.startswith("near"):
+                    b.connect("clicked", lambda _b, i=extra, k=key: self.pair_direct(i, k))
+                elif mode:
                     b.connect("clicked", lambda _b, k=key: self.set_mode(self.server.clients[k], "off"))
                 else:
                     b.connect("clicked", lambda _b, k=key: self.start(k, ip=k if k in self.new else None))
@@ -767,8 +860,8 @@ class App(Adw.Application):
                         self.server.clients[k].send({"t": "set", "what": w, "value": v}))
             self.dev_group.add(row)
         if not items:
-            row = self.rows[""] = Adw.ActionRow(title="No devices yet", subtitle="Turn on USB debugging on the device, "
-                                                "plug it in or join the same Wi-Fi, then search again")
+            row = self.rows[""] = Adw.ActionRow(title="No devices yet", subtitle="Install and open SideDeck on your "
+                                                "phone or tablet, on the same Wi-Fi. It appears here by itself")
             self.dev_group.add(row)
         self.sync_sliders()
 

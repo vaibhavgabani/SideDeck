@@ -7,12 +7,12 @@ import os
 import shutil
 import socket
 import subprocess
+import time
 
 from link import PORT
 
 APK = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "SideDeck.apk")
 ALLOW = "Press Allow on the device, and tick \"Always allow from this computer\""
-WIRELESS = "On the phone, turn on Wireless debugging in Developer options (it turns off when the phone restarts)"
 PKG = "io.github.vaibhavgabani.sidedeck"
 
 
@@ -61,6 +61,7 @@ class Devices:
 
     def __init__(self, cfg, save):
         self.saved, self.save, self.adb = cfg["devices"], save, adb_path()
+        self._tried = {}
         self._keys = {}                    # ADB serial -> device key
 
     def _adb(self, serial, *args, timeout=15):
@@ -131,6 +132,9 @@ class Devices:
                 serial = self.online()[0].get(key)
         if serial or not d.get("wifi"):
             return serial
+        if d.get("pin") and time.monotonic() - self._tried.get(key, 0) < 120:
+            return None                    # it has the direct link; look for ADB only now and then
+        self._tried[key] = time.monotonic()
         ip = d["wifi"]
         if ip + ":5555" in waiting:
             return None                    # its "Allow debugging?" question is open; do not disturb it
@@ -187,8 +191,6 @@ class Devices:
         serial = self.reach(key)
         if not serial and self.saved.get(key, {}).get("wifi", "-") + ":5555" in self.online()[1]:
             return ALLOW
-        if not serial and self.saved.get(key, {}).get("paired"):
-            return WIRELESS
         if not serial:
             return "Not reachable. Is it on, and on the same Wi-Fi or USB cable?"
         code, out = self._adb(serial, "reverse", f"tcp:{PORT}", f"tcp:{PORT}")

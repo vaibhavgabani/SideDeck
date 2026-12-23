@@ -27,12 +27,15 @@ cd /tmp && wget https://github.com/vaibhavgabani/SideDeck/releases/latest/downlo
 
 ### 2. Phone, tablet or FydeOS
 
-1. Turn on **USB debugging** (Android: Settings, Developer options. FydeOS: Android settings, ADB debugging).
-2. Plug it in by USB, or put FydeOS on the same Wi-Fi.
-3. In SideDeck on the laptop press **Connect**. On the device tick **Always allow from this computer** and press Allow.
+1. **[Download SideDeck.apk](https://github.com/vaibhavgabani/SideDeck/releases/latest/download/SideDeck.apk)** on
+   the device and open it. If Play Protect asks, choose **More details**, **Install anyway**.
+2. Open SideDeck on the device and on the laptop, both on the same Wi-Fi.
+3. The device appears in the laptop's list. Press **Connect**, check that both screens show the **same number**,
+   and confirm on both.
 
-SideDeck puts its app on the device for you. To install it yourself first:
-**[Download SideDeck.apk](https://github.com/vaibhavgabani/SideDeck/releases/latest/download/SideDeck.apk)** on the device and open it.
+That is all: no developer options. Next time just open SideDeck on the device; it connects by itself.
+
+The link is encrypted, and after pairing only that laptop and that device can use it.
 
 ### 3. Video, cover, lyrics and Gemini
 
@@ -40,22 +43,22 @@ In SideDeck on the laptop press **Add** next to your browser, then close the bro
 This adds a small extension. Browsers do not let other apps see a tab's video or subtitles, so it is needed for those.
 Play, pause and volume work without it.
 
-## More ways to connect
+## Optional: USB or wireless debugging
 
-**No cable? (Android 11 and newer)** On the phone open Developer options, **Wireless debugging**, **Pair device with
-pairing code**. SideDeck on the laptop then shows **Phone ready to pair**: type the 6-digit code there. This is
-needed once; after that keep Wireless debugging on and press Connect.
+With debugging on, the laptop can also install and open the app for you, and your laptop's mouse and keyboard work
+on Android devices without Bluetooth. Turn on **USB debugging** (Android: Developer options. FydeOS: Android
+settings, ADB debugging), plug in by USB or use the same Wi-Fi, and press **Connect**. Tick **Always allow**.
 
-Google Play Protect does not know this app, so it may ask. Choose **More details**, **Install anyway** if you trust it.
-
-For a phone on a cable, press **Use Wi-Fi** once and you can unplug it (repeat after the phone restarts).
+**Without a cable (Android 11 and newer):** in Developer options open **Wireless debugging**, **Pair device with
+pairing code**; SideDeck on the laptop shows **Phone ready to pair**, type the 6-digit code there.
 
 ## One mouse and keyboard
 
 In SideDeck turn on **Use them on my devices too**.
 
-- **Android phones and tablets:** nothing else to do while connected.
-- **FydeOS and anything else with Bluetooth:** press **Pair**, then choose SideDeck in the device's Bluetooth settings.
+- **Any device with Bluetooth (FydeOS, phones, tablets):** press **Pair**, then choose SideDeck in the device's
+  Bluetooth settings.
+- **Android with debugging on:** nothing else to do while connected.
 
 ## Good to know
 

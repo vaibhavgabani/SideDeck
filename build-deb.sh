@@ -30,7 +30,7 @@ Maintainer: Vaibhav Gabani <vaibhavgabani@users.noreply.github.com>
 Section: utils
 Priority: optional
 Homepage: https://github.com/vaibhavgabani/SideDeck
-Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-soup-3.0, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, pulseaudio-utils, wireplumber, libei1, adb, avahi-utils, pkexec, iproute2
+Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-soup-3.0, gir1.2-gstreamer-1.0, gstreamer1.0-pipewire, gstreamer1.0-plugins-base, gstreamer1.0-plugins-good, gstreamer1.0-plugins-ugly, pulseaudio-utils, wireplumber, libei1, openssl, adb, avahi-utils, pkexec, iproute2
 Recommends: gstreamer1.0-vaapi
 Description: Second screen and touch control deck for your laptop
  Use a spare tablet, FydeOS device or Android phone as an extra monitor,

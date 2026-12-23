@@ -6,7 +6,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
 
 PACKAGES=(python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 gir1.2-soup-3.0 gir1.2-gstreamer-1.0 gstreamer1.0-pipewire
     gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-ugly gstreamer1.0-vaapi
-    pulseaudio-utils wireplumber libei1 git)
+    pulseaudio-utils wireplumber libei1 openssl git)
 command -v adb >/dev/null || [ -x "$HOME/Android/Sdk/platform-tools/adb" ] || PACKAGES+=(adb)
 MISSING=()
 for p in "${PACKAGES[@]}"; do
