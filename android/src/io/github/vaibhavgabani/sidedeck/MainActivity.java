@@ -15,6 +15,7 @@ import android.graphics.drawable.RippleDrawable;
 import android.graphics.drawable.ScaleDrawable;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.PowerManager;
 import android.os.SystemClock;
 import android.speech.RecognizerIntent;
 import android.text.InputType;
@@ -175,6 +176,19 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
     }
 
     private boolean kept;
+
+    /** Asked once: Samsung and others otherwise pause background apps even while they hold Wi-Fi. */
+    private void askToRunFreely() {
+        PowerManager pm = getSystemService(PowerManager.class);
+        if (device.fyde || getPreferences(0).getBoolean("askedPower", false)
+                || pm.isIgnoringBatteryOptimizations(getPackageName())) return;
+        getPreferences(0).edit().putBoolean("askedPower", true).apply();
+        try {
+            startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    android.net.Uri.parse("package:" + getPackageName())));
+        } catch (Exception ignored) {
+        }
+    }
 
     private void keepAlive(boolean on) {
         if (on == kept) return;
@@ -1035,7 +1049,10 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
     public void onLink(boolean up) {
         linked = up;
         sentTablet = "";
-        if (up) link.send("view", "view", view);
+        if (up) {
+            link.send("view", "view", view);
+            if (Link.direct) askToRunFreely();
+        }
         else {
             stopVideo();
             setSpeaker(false);
@@ -1049,7 +1066,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
     private void showDevices() {
         boolean active = linked && !mode.equals("off");
         devices.setVisibility(active ? View.GONE : View.VISIBLE);
-        keepAlive(active);
+        keepAlive(linked);                 // also on this first screen: still connected, so stay awake
         Direct.canPair = !active && hasWindowFocus();
         Direct d = Direct.get();
         boolean known = !host.isEmpty() || (d != null && d.paired());

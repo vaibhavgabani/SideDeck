@@ -264,8 +264,9 @@ class Direct:
         return Pairing(self._open(ip, 8), self.mine, host)
 
     def trust(self, key, name, pin, ip=None):
-        for other in [k for k, d in self.saved.items() if k != key and d.get("pin") == pin]:
-            self.saved.pop(other)          # the same device, known before under another name
+        for other in [k for k, d in self.saved.items() if k != key and (
+                d.get("pin") == pin or (name and d.get("name") == name and not d.get("pin")))]:
+            self.saved.pop(other)          # the same device, known before under another id (often from ADB)
         d = self.saved.setdefault(key, {})
         d.update(name=name or d.get("name", ""), pin=pin)
         if ip:
