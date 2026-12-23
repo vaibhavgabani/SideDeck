@@ -8,7 +8,6 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
-import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.security.KeyPairGenerator;
 import java.security.KeyStore;
@@ -61,6 +60,8 @@ final class Direct {
 
     private static Direct running;
     static volatile boolean canPair;
+    /** Why the Wi-Fi link is not running, shown on the first screen; empty when it is fine. */
+    static volatile String problem = "";
     private final Context c;
     private final SharedPreferences pins;
     private final Handler ui = new Handler(Looper.getMainLooper());
@@ -77,8 +78,9 @@ final class Direct {
             try {
                 running = new Direct(c.getApplicationContext());
                 new Thread(running::serve, "direct").start();
-            } catch (Exception e) {
-                android.util.Log.w("SideDeck", "direct link off: " + e);
+            } catch (Throwable e) {
+                problem = "Wi-Fi link could not start: " + e;
+                android.util.Log.w("SideDeck", problem, e);
                 return null;
             }
         }
@@ -141,10 +143,10 @@ final class Direct {
 
     private void serve() {
         try {
-            server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
-            server.setReuseAddress(true);
-            server.bind(new InetSocketAddress(PORT), 8);
+            // Bound in one step: Android's TLS library does not offer unbound server sockets.
+            server = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket(PORT, 8);
             server.setNeedClientAuth(true);
+            problem = "";
             while (running == this) {
                 Socket s = server.accept();
                 if (open.incrementAndGet() > 12) {
@@ -156,8 +158,12 @@ final class Direct {
                     try { handle((SSLSocket) s); } finally { open.decrementAndGet(); }
                 }, "direct-in").start();
             }
-        } catch (Exception e) {
-            if (running == this) android.util.Log.w("SideDeck", "direct link: " + e);
+        } catch (Throwable e) {
+            if (running == this) {
+                problem = "Wi-Fi link stopped: " + e;
+                android.util.Log.w("SideDeck", problem, e);
+                synchronized (Direct.class) { if (running == this) running = null; }
+            }
         }
     }
 

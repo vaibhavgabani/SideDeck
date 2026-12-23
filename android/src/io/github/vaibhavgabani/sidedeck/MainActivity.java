@@ -104,6 +104,10 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
         public void run() {
             showTime();
             shareTablet();
+            if (!linked) {
+                if (Direct.get() == null) Direct.start(MainActivity.this, MainActivity.this);
+                showDevices();
+            }
             ui.postDelayed(this, 500);
         }
     };
@@ -1054,6 +1058,7 @@ public final class MainActivity extends Activity implements Link.Listener, Surfa
                 ? "Open SideDeck on your laptop, on the same Wi-Fi. This " + (device.fyde ? "device" : "phone")
                   + " appears there as \u201c" + device.name + "\u201d: press Connect next to it"
                 : "Waiting for your laptop. Is SideDeck open there, on the same Wi-Fi?");
+        if (!linked && !Direct.problem.isEmpty()) hostStatus.setText(Direct.problem);
         hostStatus.setTextColor(linked ? ACCENT : DIM);
         hostButton.setVisibility(host.isEmpty() ? View.GONE : View.VISIBLE);
         enable(hostButton, linked);
